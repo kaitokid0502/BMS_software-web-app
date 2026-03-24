@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BMS Premium Dashboard (v3)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+        }
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <!-- Chart.js and Zoom Plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1"></script>
+    
+    <style>
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: linear-gradient(135deg, #f0f4f8 0%, #e2e8f0 100%);
+            color: #1e293b;
+            min-height: 100vh; margin: 0;
+            transition: background 0.3s ease, color 0.3s ease;
+        }
+        .dark body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            color: #f8fafc;
+        }
+
+        .glass-card { 
+            background: rgba(255, 255, 255, 0.8); 
+            backdrop-filter: blur(16px); 
+            border: 1px solid rgba(255, 255, 255, 0.4); 
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
+            border-radius: 1rem;
+            transition: background 0.3s ease, border-color 0.3s ease;
+        }
+        .dark .glass-card {
+            background: rgba(30, 41, 59, 0.7);
+            border-color: rgba(255, 255, 255, 0.1);
+        }
+
+        .status-balanced { color: #3b82f6; text-shadow: 0 0 10px rgba(59, 130, 246, 0.3); }
+        .status-unbalanced { color: #f59e0b; text-shadow: 0 0 10px rgba(245, 158, 11, 0.3); }
+        
+        /* Battery Visualizer UI */
+        .battery-cap {
+            width: 24px; height: 8px;
+            background-color: #cbd5e1;
+            border-radius: 4px 4px 0 0;
+            margin: 0 auto;
+        }
+        .dark .battery-cap { background-color: #475569; }
+        .battery-body {
+            width: 60px; height: 120px;
+            border: 3px solid #e2e8f0;
+            border-radius: 6px; position: relative;
+            background-color: white; overflow: hidden;
+            display: flex; flex-direction: column; justify-content: flex-end;
+            margin: 0 auto;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.05);
+        }
+        .dark .battery-body {
+            background-color: #0f172a;
+            border-color: #334155;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+        }
+        .cell-bar-fill {
+            width: 100%;
+            transition: height 0.5s ease, background-color 0.5s ease;
+        }
+
+        .btn-primary {
+            background: linear-gradient(to right, #2563eb, #3b82f6);
+            color: white;
+            box-shadow: 0 4px 14px 0 rgba(37, 99, 235, 0.39);
+        }
+        .btn-primary:hover {
+            box-shadow: 0 6px 20px rgba(37, 99, 235, 0.23);
+            transform: translateY(-1px);
+        }
+        .btn-outline { border: 2px solid #3b82f6; color: #3b82f6; }
+        .btn-outline:hover { background-color: rgba(59, 130, 246, 0.1); }
+        
+        .dot { height: 10px; width: 10px; background-color: #ef4444; border-radius: 50%; display: inline-block; margin-right: 6px; }
+        .dot-active { background-color: #22c55e; box-shadow: 0 0 8px #22c55e; }
+
+        /* UI Overlays */
+        #auth-overlay, #settings-overlay {
+            position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.6); backdrop-filter: blur(8px);
+            z-index: 50; display: none; align-items: center; justify-content: center;
+        }
+        #dashboard-content { display: none; }
+        
+        /* Typography fixes for dark mode */
+        .dark .text-slate-800 { color: #f8fafc; }
+        .dark .text-slate-500 { color: #94a3b8; }
+        
+        /* Input fields */
+        input {
+            background-color: rgba(255, 255, 255, 0.8) !important;
+            color: #1e293b !important;
+        }
+        .dark input {
+            background-color: rgba(15, 23, 42, 0.8) !important;
+            color: #f8fafc !important;
+            border-color: #475569 !important;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <!-- Auth Overlay (Login/Register) -->
+    <div id="auth-overlay">
+        <div class="glass-card p-8 max-w-md w-full">
+            <h2 class="text-2xl font-bold text-center text-blue-600 mb-6" id="auth-title">Đăng Nhập Hệ Thống</h2>
+            <div id="auth-error" class="text-red-500 text-sm text-center mb-4 hidden">Lỗi</div>
+            <div id="auth-success" class="text-green-500 text-sm text-center mb-4 hidden">Đăng ký thành công</div>
+            
+            <input type="email" id="email" placeholder="Email" class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4">
+            <input type="password" id="password" placeholder="Mật khẩu" class="w-full px-4 py-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 mb-6">
+            
+            <button onclick="handleAuthAction()" id="auth-btn" class="w-full btn-primary py-3 rounded-lg font-bold mb-4">Đăng Nhập</button>
+            <p class="text-center text-slate-500 text-sm">
+                Bạn chưa có tài khoản? <button onclick="toggleAuthMode()" class="text-blue-600 font-semibold underline">Đăng ký</button>
+            </p>
+        </div>
+    </div>
+
+    <!-- Settings Overlay -->
+    <div id="settings-overlay">
+        <div class="glass-card p-8 max-w-lg w-full relative">
+            <button onclick="closeSettings()" class="absolute top-4 right-4 text-slate-500 hover:text-slate-800 dark:hover:text-white">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+            </button>
+            <h2 class="text-2xl font-bold text-blue-600 mb-6">Cài đặt Tài khoản</h2>
+            
+            <div class="mb-6">
+                <p class="text-sm text-slate-500 mb-1">Tài khoản:</p>
+                <p class="font-bold text-slate-800" id="setting-email">--</p>
+                <p class="text-sm text-slate-500 mt-2 mb-1">Lần đăng nhập cuối:</p>
+                <p class="font-bold text-slate-800" id="setting-last-login">--</p>
+            </div>
+
+            <div class="mb-6">
+                <h3 class="font-bold text-slate-800 mb-3 border-b border-slate-200 dark:border-slate-700 pb-2">Giao diện (Theme)</h3>
+                <div class="flex gap-2">
+                    <button onclick="setTheme('light')" id="btn-theme-light" class="flex-1 py-2 rounded border border-slate-300 dark:border-slate-600 font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Sáng</button>
+                    <button onclick="setTheme('dark')" id="btn-theme-dark" class="flex-1 py-2 rounded border border-slate-300 dark:border-slate-600 font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Tối</button>
+                    <button onclick="setTheme('system')" id="btn-theme-system" class="flex-1 py-2 rounded border border-slate-300 dark:border-slate-600 font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">Hệ thống</button>
+                </div>
+            </div>
+
+            <div>
+                <h3 class="font-bold text-slate-800 mb-3 border-b border-slate-200 dark:border-slate-700 pb-2">Đổi mật khẩu</h3>
+                <div id="pwd-msg" class="text-sm mb-2 font-semibold"></div>
+                <input type="password" id="old-pwd" placeholder="Mật khẩu hiện tại" class="w-full px-4 py-2 rounded border border-slate-300 mb-3">
+                <input type="password" id="new-pwd" placeholder="Mật khẩu mới" class="w-full px-4 py-2 rounded border border-slate-300 mb-4">
+                <button onclick="changePassword()" class="w-full btn-primary py-2 rounded font-bold">Cập nhật Mật khẩu</button>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Main Dashboard -->
+    <div id="dashboard-content" class="max-w-7xl mx-auto">
+        <!-- Header -->
+        <div class="flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+            <div>
+                <h1 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-700 to-blue-500">
+                    BMS Dashboard v3
+                </h1>
+                <p class="text-xs md:text-sm text-slate-500 mt-1 flex items-center flex-wrap gap-2">
+                    <span class="flex items-center"><span id="conn-dot" class="dot"></span><span id="conn-status">Disconnected</span></span>
+                    <span class="text-slate-400 hidden md:inline">|</span>
+                    <span class="font-semibold px-2 py-0.5 bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded"><span id="user-display">--</span></span>
+                    <span class="text-slate-400 hidden md:inline">|</span>
+                    <button onclick="openSettings()" class="hover:underline flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                        Settings
+                    </button>
+                    <span class="text-slate-400 hidden md:inline ml-2">|</span>
+                    <span class="text-xs font-semibold text-slate-400">Update: <span id="last-update">--:--:--</span></span>
+                </p>
+            </div>
+            <div class="flex items-center gap-3 flex-wrap justify-end">
+                <div class="glass-card px-4 py-2 hidden lg:block">
+                    <p class="text-xs text-slate-500 uppercase tracking-wider font-semibold">System Status</p>
+                    <div id="sys-status" class="text-md font-bold status-balanced">WAITING DATA...</div>
+                </div>
+                <button onclick="exportData()" class="btn-primary px-4 py-2.5 rounded-lg font-semibold transition-all flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                    Export
+                </button>
+                <button onclick="logout()" class="btn-outline px-4 py-2.5 rounded-lg font-semibold transition-all">Logout</button>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            <!-- Key Metrics -->
+            <div class="flex flex-col gap-6 col-span-1 lg:col-span-1">
+                <div class="glass-card p-6 flex flex-col justify-center items-center text-center flex-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-blue-500 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                    <p class="text-xs text-slate-500 font-semibold uppercase">Avg Voltage</p>
+                    <p id="avg-voltage" class="text-3xl font-bold text-slate-800">-- V</p>
+                </div>
+                <div class="glass-card p-6 flex flex-col justify-center items-center text-center flex-1">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-red-500 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.879 16.121A3 3 0 1012.015 11L11 14H9c0 .768.293 1.536.879 2.121z" /></svg>
+                    <p class="text-xs text-slate-500 font-semibold uppercase">Ambient Temp</p>
+                    <p id="amb-temp" class="text-3xl font-bold text-slate-800">-- °C</p>
+                </div>
+                <div class="glass-card p-6 flex flex-col justify-center items-center text-center flex-1 lg:hidden">
+                    <p class="text-xs text-slate-500 font-semibold uppercase">System Status</p>
+                    <p id="sys-status-mobile" class="text-xl font-bold status-balanced mt-1">WAITING...</p>
+                </div>
+            </div>
+
+            <!-- Cell Voltages Grid (Physical Layout) -->
+            <div class="col-span-1 lg:col-span-3 glass-card p-6">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-xl font-bold text-slate-800">Battery Physical Overview</h2>
+                    <span class="px-3 py-1 bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded-full text-xs font-bold shrink-0 text-center">6 CELLS<br/>ACTIVE</span>
+                </div>
+                
+                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4" id="cells-container">
+                    <!-- Dynamic Batteries Injected Here -->
+                </div>
+            </div>
+
+            <!-- Difference Bar Chart -->
+            <div class="col-span-1 lg:col-span-4 glass-card p-6">
+                 <div>
+                    <h2 class="text-xl font-bold text-slate-800">Cell Voltage Details & Balancing State</h2>
+                    <p class="text-xs text-slate-500 mb-4">Biểu đồ thể hiện mức tăng giảm điện áp theo thời gian thực. Tự động đổi màu nếu cell đang được cân bằng.</p>
+                </div>
+                <div class="w-full h-64">
+                    <canvas id="barChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Full 6-Cell Line Chart Section -->
+            <div class="col-span-1 lg:col-span-4 glass-card p-6">
+                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-2">
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-800">Voltage History Trend (6 Cells)</h2>
+                        <p class="text-xs text-slate-500">Giữ chuột để Pan (Dịch chuyển), Cuộn chuột để Zoom (Phóng to/Thu nhỏ).</p>
+                    </div>
+                    <button onclick="resetZoom()" class="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded text-xs font-semibold whitespace-nowrap">Reset Zoom</button>
+                </div>
+                <div class="w-full h-80">
+                    <canvas id="voltageChart"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <p class="text-center text-slate-400 text-xs mt-8 pb-4">BMS Real-time Dashboard • Updated V3</p>
+    </div>
+
+    <!-- Scripts -->
+    <script>
+        // --- GLOBALS ---
+        let lineChart = null;
+        let barChart = null;
+        const maxDataPoints = 500;
+
+        // --- THEME LOGIC ---
+        const getPreferredTheme = () => localStorage.getItem('theme') || 'system';
+        const applyTheme = (theme) => {
+            if (theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+                document.documentElement.classList.add('dark');
+            } else {
+                document.documentElement.classList.remove('dark');
+            }
+            updateThemeButtons(theme);
+            if(lineChart) {
+                // Update chart grid colors based on dark mode
+                const isDark = document.documentElement.classList.contains('dark');
+                const gridColor = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
+                const textColor = isDark ? '#94a3b8' : '#64748b';
+                
+                [lineChart, barChart].forEach(c => {
+                    if(!c) return;
+                    c.options.scales.x.grid.color = gridColor;
+                    c.options.scales.y.grid.color = gridColor;
+                    c.options.scales.x.ticks.color = textColor;
+                    c.options.scales.y.ticks.color = textColor;
+                    c.options.plugins.legend.labels.color = textColor;
+                    c.update('none');
+                });
+            }
+        };
+
+        const setTheme = (theme) => {
+            localStorage.setItem('theme', theme);
+            applyTheme(theme);
+        };
+
+        const updateThemeButtons = (activeTheme) => {
+            const btns = ['light', 'dark', 'system'];
+            btns.forEach(t => {
+                const el = document.getElementById(`btn-theme-${t}`);
+                if(t === activeTheme) {
+                    el.classList.add('bg-blue-100', 'text-blue-700', 'border-blue-300', 'dark:bg-blue-900', 'dark:text-blue-300', 'dark:border-blue-700');
+                    el.classList.remove('text-slate-600', 'dark:text-slate-300');
+                } else {
+                    el.classList.remove('bg-blue-100', 'text-blue-700', 'border-blue-300', 'dark:bg-blue-900', 'dark:text-blue-300', 'dark:border-blue-700');
+                    el.classList.add('text-slate-600', 'dark:text-slate-300');
+                }
+            });
+        }
+        
+        // Listen for OS theme changes
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+            if(getPreferredTheme() === 'system') applyTheme('system');
+        });
+        
+        applyTheme(getPreferredTheme()); // Init
+
+
+        // --- AUTHENTICATION LOGIC ---
+        let isLoginMode = true;
+        let authToken = localStorage.getItem('bms_token') || null;
+
+        function toggleAuthMode() {
+            isLoginMode = !isLoginMode;
+            document.getElementById('auth-title').innerText = isLoginMode ? "Đăng Nhập Hệ Thống" : "Đăng Ký Tài Khoản mới";
+            document.getElementById('auth-btn').innerText = isLoginMode ? "Đăng Nhập" : "Đăng Ký";
+            const helper = document.querySelector('#auth-overlay p');
+            helper.innerHTML = isLoginMode ? 
+                `Bạn chưa có tài khoản? <button onclick="toggleAuthMode()" class="text-blue-600 dark:text-blue-400 font-semibold underline">Đăng ký</button>` :
+                `Đã có tài khoản? <button onclick="toggleAuthMode()" class="text-blue-600 dark:text-blue-400 font-semibold underline">Đăng nhập</button>`;
+        }
+
+        async function handleAuthAction() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const errorEl = document.getElementById('auth-error');
+            const successEl = document.getElementById('auth-success');
+            errorEl.classList.add('hidden');
+            successEl.classList.add('hidden');
+
+            const url = isLoginMode ? '/api/login' : '/api/register';
+            try {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json'},
+                    body: JSON.stringify({email, password})
+                });
+                const responseData = await res.json();
+                
+                if(!res.ok) throw new Error(responseData.detail || "Có lỗi xảy ra");
+
+                if(!isLoginMode) {
+                    successEl.classList.remove('hidden');
+                    toggleAuthMode();
+                } else {
+                    authToken = responseData.token;
+                    localStorage.setItem('bms_token', authToken);
+                    checkAuthAndInit(); // Load settings data automatically inside this function
+                }
+            } catch(e) {
+                errorEl.innerText = e.message;
+                errorEl.classList.remove('hidden');
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem('bms_token');
+            authToken = null;
+            window.location.reload();
+        }
+
+        async function checkAuthAndInit() {
+            if(!authToken) {
+                document.getElementById('auth-overlay').style.display = 'flex';
+                document.getElementById('dashboard-content').style.display = 'none';
+                return;
+            }
+            try {
+                const res = await fetch(`/api/me?token=${authToken}`);
+                if(res.ok) {
+                    const data = await res.json();
+                    document.getElementById('user-display').innerText = data.email;
+                    document.getElementById('setting-email').innerText = data.email;
+                    document.getElementById('setting-last-login').innerText = data.last_login;
+                    document.getElementById('auth-overlay').style.display = 'none';
+                    document.getElementById('dashboard-content').style.display = 'block';
+                    initDashboard();
+                } else {
+                    throw new Error("Invalid token");
+                }
+            } catch(e) {
+                logout();
+            }
+        }
+
+        // --- SETTINGS MODAL ---
+        function openSettings() {
+            document.getElementById('settings-overlay').style.display = 'flex';
+            document.getElementById('pwd-msg').innerText = '';
+            document.getElementById('old-pwd').value = '';
+            document.getElementById('new-pwd').value = '';
+        }
+
+        function closeSettings() {
+            document.getElementById('settings-overlay').style.display = 'none';
+        }
+
+        async function changePassword() {
+            const oldp = document.getElementById('old-pwd').value;
+            const newp = document.getElementById('new-pwd').value;
+            const msgEl = document.getElementById('pwd-msg');
+            msgEl.className = 'text-sm mb-2 font-semibold text-slate-500';
+            msgEl.innerText = 'Đang xử lý...';
+            
+            try {
+                const res = await fetch(`/api/change-password?token=${authToken}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json'},
+                    body: JSON.stringify({old_password: oldp, new_password: newp})
+                });
+                const data = await res.json();
+                if(!res.ok) throw new Error(data.detail || "Lỗi đổi MK");
+
+                msgEl.classList.add('text-green-500');
+                msgEl.innerText = data.msg;
+                document.getElementById('old-pwd').value = '';
+                document.getElementById('new-pwd').value = '';
+            } catch (e) {
+                msgEl.classList.add('text-red-500');
+                msgEl.innerText = e.message;
+            }
+        }
+
+        function exportData() {
+            window.open(`/api/export?token=${authToken}`, '_blank');
+        }
+
+        checkAuthAndInit(); // Run on startup
+
+        // --- DASHBOARD AND CHART LOGIC ---
+
+        function resetZoom() {
+            if(lineChart) lineChart.resetZoom();
+        }
+
+        function initDashboard() {
+            if(lineChart) return;
+
+            // Common Chart Options
+            const isDark = document.documentElement.classList.contains('dark');
+            const gridColor = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
+            const textColor = isDark ? '#94a3b8' : '#64748b';
+
+            // 1. Line Chart Setup
+            const ctxL = document.getElementById('voltageChart').getContext('2d');
+            const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
+            
+            lineChart = new Chart(ctxL, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: Array.from({length: 6}, (_, i) => ({
+                        label: `Cell ${i+1}`,
+                        borderColor: colors[i],
+                        backgroundColor: colors[i] + '40',
+                        tension: 0.1,
+                        pointRadius: 1,
+                        borderWidth: 2,
+                        data: []
+                    }))
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { 
+                        legend: { position: 'top', labels: {color: textColor} },
+                        zoom: {
+                            pan: { enabled: true, mode: 'x' },
+                            zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' }
+                        }
+                    },
+                    scales: {
+                        x: { grid: { color: gridColor }, ticks: { color: textColor } },
+                        y: { min: 2.5, max: 4.5, title: { display: true, text: 'Voltage (V)', color: textColor }, grid: { color: gridColor }, ticks: { color: textColor } }
+                    }
+                }
+            });
+
+            // 2. Bar Chart Setup
+            const ctxB = document.getElementById('barChart').getContext('2d');
+            barChart = new Chart(ctxB, {
+                type: 'bar',
+                data: {
+                    labels: ['Cell 1', 'Cell 2', 'Cell 3', 'Cell 4', 'Cell 5', 'Cell 6'],
+                    datasets: [{
+                        label: 'Điện áp (V)',
+                        data: [],
+                        backgroundColor: [],
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } }, // Hide legend
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: textColor } },
+                        y: { min: 2.5, max: 4.5, grid: { color: gridColor }, ticks: { color: textColor } }
+                    }
+                }
+            });
+
+            // Setup Battery DOM Grid
+            const cellsContainer = document.getElementById('cells-container');
+            cellsContainer.innerHTML = ''; 
+            for(let i=1; i<=6; i++) {
+                cellsContainer.innerHTML += `
+                    <div class="flex flex-col items-center">
+                        <div class="battery-cap"></div>
+                        <div class="battery-body">
+                            <div id="c${i}-bar" class="cell-bar-fill bg-blue-500" style="height: 0%"></div>
+                        </div>
+                        <div class="mt-4 text-center">
+                            <span class="text-sm font-semibold text-slate-500 dark:text-slate-400 block mb-1">Cell ${i}</span>
+                            <span id="c${i}-v" class="text-xl font-bold text-slate-800 dark:text-white block">0.00V</span>
+                            <span class="text-xs font-bold px-2 py-0.5 mt-2 inline-block rounded border border-transparent" id="c${i}-status">IDLE</span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // --- BƯỚC QUAN TRỌNG: KẾT NỐI WS TRƯỚC ĐỂ NHẬN LIVE NGAY ---
+            connectWebsocket();
+
+            // Fetch History sau đó để đổ dữ liệu cũ vào biểu đồ
+            fetch(`/api/history?limit=300&token=${authToken}`)
+                .then(res => res.json())
+                .then(historyData => {
+                    if(!Array.isArray(historyData)) return;
+                    console.log("[DB] Đã tải " + historyData.length + " bản ghi lịch sử.");
+                    historyData.reverse().forEach(row => {
+                        // Bỏ qua nếu dữ liệu rác (null volts) gây crash JS
+                        if(row.v1 == null || row.v6 == null) return;
+                        const dataObj = { timestamp: row.timestamp, temp: row.temp, voltages: [row.v1, row.v2, row.v3, row.v4, row.v5, row.v6], balancing: row.balancing };
+                        try {
+                            updateUI(dataObj, true); // Flag true để không spam Chart.update quá nhiều (tùy chỉnh nếu cần)
+                        } catch(e) { }
+                    });
+                })
+                .catch(err => {
+                    console.error("Failed to load history", err);
+                });
+        }
+
+        function updateUI(data, isBulk = false) {
+            if(!lineChart) return;
+            const date = new Date(data.timestamp * 1000);
+            
+            // Helper function to update text safely
+            const setSafe = (id, txt) => {
+                const el = document.getElementById(id);
+                if(el) el.innerText = txt;
+            };
+
+            // Text Updates
+            setSafe('last-update', date.toLocaleTimeString());
+            setSafe('amb-temp', `${data.temp} °C`);
+            const avgVal = (data.voltages.reduce((a,b)=>a+b, 0) / 6).toFixed(3);
+            setSafe('avg-voltage', `${avgVal} V`);
+
+            // Status Global
+            const statusEls = [document.getElementById('sys-status'), document.getElementById('sys-status-mobile')];
+            if(data.balancing === 1) {
+                statusEls.forEach(el => { if(el) { el.innerText = 'UNBALANCED'; el.className = 'text-lg font-bold status-unbalanced'; } });
+            } else {
+                statusEls.forEach(el => { if(el) { el.innerText = 'SYSTEM BALANCED'; el.className = 'text-lg font-bold status-balanced'; } });
+            }
+
+            const barColors = [];
+
+            // Update Cells
+            data.voltages.forEach((v, index) => {
+                const i = index + 1;
+                document.getElementById(`c${i}-v`).innerText = `${v.toFixed(3)}V`;
+                
+                let pct = ((v - 2.5) / (4.2 - 2.5)) * 100;
+                if(pct < 0) pct = 0; if(pct > 100) pct = 100;
+                
+                const bar = document.getElementById(`c${i}-bar`);
+                bar.style.height = `${pct}%`;
+                
+                // Color Logic
+                let color = '#3b82f6'; // Blue
+                let bgCls = 'bg-blue-50 dark:bg-blue-900/30';
+                let txtCls = 'text-blue-700 dark:text-blue-400';
+                let bdrCls = 'border-blue-200 dark:border-blue-800';
+                let statusText = 'IDLE';
+                
+                if (v >= 4.2) { 
+                    color = '#ef4444'; bgCls = 'bg-red-50 dark:bg-red-900/30'; txtCls = 'text-red-700 dark:text-red-400'; bdrCls = 'border-red-200 dark:border-red-800'; statusText = 'OVERVOLT'; 
+                }
+                else if (v <= 2.8) { 
+                    color = '#f59e0b'; bgCls = 'bg-amber-50 dark:bg-amber-900/30'; txtCls = 'text-amber-700 dark:text-amber-400'; bdrCls = 'border-amber-200 dark:border-amber-800'; statusText = 'UNDERVOLT';
+                }
+                else if (data.balancing === 1 && v > avg) { 
+                    color = '#8b5cf6'; bgCls = 'bg-purple-50 dark:bg-purple-900/30'; txtCls = 'text-purple-700 dark:text-purple-400'; bdrCls = 'border-purple-200 dark:border-purple-800'; statusText = 'BALANCE (↓)'; 
+                }
+                else if (data.balancing === 1 && v <= avg) { 
+                    color = '#10b981'; bgCls = 'bg-emerald-50 dark:bg-emerald-900/30'; txtCls = 'text-emerald-700 dark:text-emerald-400'; bdrCls = 'border-emerald-200 dark:border-emerald-800'; statusText = 'NORMAL (↑)';
+                }
+
+                barColors.push(color);
+                
+                bar.style.backgroundColor = color;
+                const statusEl = document.getElementById(`c${i}-status`);
+                if(statusEl) {
+                    statusEl.innerText = statusText;
+                    statusEl.className = `text-xs font-bold px-2 py-0.5 mt-2 inline-block rounded border ${bgCls} ${txtCls} ${bdrCls}`;
+                }
+            });
+
+            // Update Line Chart
+            const timeStr = date.toLocaleTimeString();
+            lineChart.data.labels.push(timeStr);
+            lineChart.data.datasets.forEach((dataset, idx) => {
+                dataset.data.push(data.voltages[idx]);
+            });
+
+            if(lineChart.data.labels.length > maxDataPoints) {
+                lineChart.data.labels.shift();
+                lineChart.data.datasets.forEach(d => d.data.shift());
+            }
+            lineChart.update('none');
+
+            // Update Bar Chart
+            barChart.data.datasets[0].data = data.voltages;
+            barChart.data.datasets[0].backgroundColor = barColors;
+            barChart.update('none');
+        }
+
+        function connectWebsocket() {
+            const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const wsUrl = `${wsProtocol}//${window.location.host}/ws/ui`;
+            const ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                document.getElementById('conn-dot').classList.add('dot-active');
+                document.getElementById('conn-status').innerText = 'Live Feed Connected';
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const data = JSON.parse(event.data);
+                    if(data.voltages && data.voltages[0] != null) {
+                        updateUI(data);
+                    }
+                } catch(e) { console.error("WS Update Error:", e); }
+            };
+
+            ws.onclose = () => {
+                document.getElementById('conn-dot').classList.remove('dot-active');
+                document.getElementById('conn-status').innerText = 'Reconnecting...';
+                setTimeout(connectWebsocket, 3000);
+            };
+        }
+    </script>
+</body>
+</html>

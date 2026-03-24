@@ -1,0 +1,29 @@
+{
+    "scenarios": {
+        "normal": {
+            "description": "All cells are in normal range (3.7V)",
+            "voltages": [3.7, 3.705, 3.695, 3.7, 3.71, 3.69],
+            "ambient_temp": 25.0,
+            "cell_temps_ok": [true, true, true, true, true, true]
+        },
+        "overvoltage": {
+            "description": "Cell 1 is overcharged (4.25V)",
+            "voltages": [4.25, 3.7, 3.7, 3.7, 3.7, 3.7],
+            "ambient_temp": 28.0,
+            "cell_temps_ok": [true, true, true, true, true, true]
+        },
+        "undervoltage": {
+            "description": "Cell 4 is critically low (2.75V)",
+            "voltages": [3.7, 3.7, 3.7, 2.75, 3.7, 3.7],
+            "ambient_temp": 24.0,
+            "cell_temps_ok": [true, true, true, true, true, true]
+        },
+        "overheat": {
+            "description": "One cell is overheating",
+            "voltages": [3.7, 3.7, 3.7, 3.7, 3.7, 3.7],
+            "ambient_temp": 30.0,
+            "cell_temps_ok": [true, true, false, true, true, true]
+        }
+    },
+    "active_scenario": "normal"
+}
